@@ -12,7 +12,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Android Dosyalarini Olustur ve Izinleri Ekle
+      - name: Android Dosyalarini Olustur ve Ayarla
         run: |
           flutter create --platforms=android .
           sed -i '/<application/i \
@@ -21,6 +21,14 @@ jobs:
           <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\
           <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\
           <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>' android/app/src/main/AndroidManifest.xml
+
+          if [ -f "android/app/build.gradle.kts" ]; then
+            sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts
+            echo -e '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}' >> android/app/build.gradle.kts
+          else
+            sed -i 's/compileOptions {/compileOptions {\n        coreLibraryDesugaringEnabled true/' android/app/build.gradle
+            echo -e '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}' >> android/app/build.gradle
+          fi
       - name: APK Derle
         run: flutter build apk --release
       - name: APK Dosyasini Yukle
