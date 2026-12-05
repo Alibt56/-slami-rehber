@@ -1,0 +1,31 @@
+name: Android APK Olustur
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - name: Android Dosyalarini Olustur ve Izinleri Ekle
+        run: |
+          flutter create --platforms=android .
+          sed -i '/<application/i \
+          <uses-permission android:name="android.permission.INTERNET"/>\
+          <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\
+          <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\
+          <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\
+          <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>' android/app/src/main/AndroidManifest.xml
+      - name: APK Derle
+        run: flutter build apk --release
+      - name: APK Dosyasini Yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: islami-rehber-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          
