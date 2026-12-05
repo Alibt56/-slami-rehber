@@ -111,7 +111,6 @@ class _AnaSayfaState extends State<AnaSayfa> {
   }
 }
 
-// --- 1. EKRAN: GÖRSELDEKİ HUZUR VAKTİ ANA EKRANI ---
 class HuzurAnaEkran extends StatefulWidget {
   final bool karanlikMod;
   final VoidCallback onTemaDegistir;
@@ -267,8 +266,7 @@ class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
     final now = DateTime.now();
     return '${now.day} ${aylar[now.month]} ${now.year} ${gunler[now.weekday]}';
   }
-
-  @override
+      @override
   Widget build(BuildContext context) {
     final format = DateFormat('HH:mm');
     final kilinanSayisi = _namazTakibi.values.where((v) => v).length;
@@ -278,7 +276,6 @@ class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            // ÜST BAR
             Row(
               children: [
                 Container(
@@ -322,8 +319,6 @@ class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
               ],
             ),
             const SizedBox(height: 16),
-
-            // ANA YEŞİL VAKİT KARTI
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -385,8 +380,6 @@ class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
                   ),
                   Text(_turkceTarih(), style: const TextStyle(color: Colors.white70, fontSize: 13)),
                   const SizedBox(height: 18),
-
-                  // 6'LI VAKİT IZGARASI
                   if (_prayerTimes != null)
                     GridView.count(
                       shrinkWrap: true,
@@ -408,8 +401,6 @@ class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
               ),
             ),
             const SizedBox(height: 16),
-
-            // BUGÜNKÜ NAMAZ TAKİBİ KARTI
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -522,8 +513,6 @@ class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
     );
   }
 }
-
-// --- 2. EKRAN: SESLİ TİLAVET VE OTOMATİK TAKİPLİ KUR'AN-I KERİM ---
 class SureListesiEkrani extends StatelessWidget {
   const SureListesiEkrani({super.key});
 
@@ -531,6 +520,253 @@ class SureListesiEkrani extends StatelessWidget {
     final res = await http.get(Uri.parse('https://api.alquran.cloud/v1/surah'));
     return json.decode(res.body)['data'];
   }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Kur\'an-ı Kerim (Sesli & Mealli)')),
+      body: FutureBuilder(
+        future: _sureleriGetir(),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final sureler = snapshot.data as List;
+          return ListView.builder(
+            itemCount: sureler.length,
+            itemBuilder: (context, index) {
+              final sure = sureler[index];
+              return ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: const Color(0xFF0E6045),
+                  foregroundColor: Colors.white,
+                  child: Text('${sure['number']}'),
+                ),
+                title: Text(sure['englishName'], style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${sure['numberOfAyahs']} Ayet • Sesli Dinle & Takip Et'),
+                trailing: Text(sure['name'], style: const TextStyle(fontSize: 19, color: Color(0xFF4ADE80))),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => SureDetayEkrani(
+                      sureNo: sure['number'],
+                      sureAdi: sure['englishName'],
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class SureDetayEkrani extends StatefulWidget {
+  final int sureNo;
+  final String sureAdi;
+
+  const SureDetayEkrani({super.key, required this.sureNo, required this.sureAdi});
+
+  @override
+  State<SureDetayEkrani> createState() => _SureDetayEkraniState();
+}
+
+class _SureDetayEkraniState extends State<SureDetayEkrani> {
+  final AudioPlayer _player = AudioPlayer();
+  final ScrollController _scrollController = ScrollController();
+  List _arapca = [];
+  List _okunus = [];
+  List _meal = [];
+  bool _yukleniyor = true;
+  int _calinanAyetIndex = -1;
+  bool _oynatiliyor = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ayetleriYukle();
+    _player.onPlayerComplete.listen((_) {
+      if (_oynatiliyor && _calinanAyetIndex + 1 < _arapca.length) {
+        _ayetiOynat(_calinanAyetIndex + 1);
+      } else {
+        if (mounted) setState(() => _oynatiliyor = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _player.stop();
+    _player.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _ayetleriYukle() async {
+    final url =
+        'https://api.alquran.cloud/v1/surah/${widget.sureNo}/editions/ar.alafasy,tr.transliteration,tr.diyanet';
+    final res = await http.get(Uri.parse(url));
+    final data = json.decode(res.body)['data'];
+    if (mounted) {
+      setState(() {
+        _arapca = data[0]['ayahs'];
+        _okunus = data[1]['ayahs'];
+        _meal = data[2]['ayahs'];
+        _yukleniyor = false;
+      });
+    }
+  }
+
+  Future<void> _ayetiOynat(int index) async {
+    final sesUrl = _arapca[index]['audio'];
+    setState(() {
+      _calinanAyetIndex = index;
+      _oynatiliyor = true;
+    });
+    await _player.play(UrlSource(sesUrl));
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        index * 170.0,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.sureAdi),
+        actions: [
+          if (!_yukleniyor)
+            IconButton.filled(
+              style: IconButton.styleFrom(backgroundColor: const Color(0xFF0E6045)),
+              icon: Icon(_oynatiliyor ? Icons.pause : Icons.play_arrow, color: Colors.white),
+              onPressed: () async {
+                if (_oynatiliyor) {
+                  await _player.pause();
+                  setState(() => _oynatiliyor = false);
+                } else {
+                  _ayetiOynat(_calinanAyetIndex == -1 ? 0 : _calinanAyetIndex);
+                }
+              },
+            ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: _yukleniyor
+          ? const Center(child: CircularProgressIndicator())
+          : ListView.builder(
+              controller: _scrollController,
+              padding: const EdgeInsets.all(14),
+              itemCount: _arapca.length,
+              itemBuilder: (context, i) {
+                final aktif = i == _calinanAyetIndex;
+                return GestureDetector(
+                  onTap: () => _ayetiOynat(i),
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: aktif
+                          ? const Color(0xFF0E6045).withOpacity(0.25)
+                          : Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: aktif ? const Color(0xFFD9A74A) : Colors.grey.withOpacity(0.2),
+                        width: aktif ? 2 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            CircleAvatar(
+                              radius: 14,
+                              backgroundColor: aktif ? const Color(0xFFD9A74A) : const Color(0xFF0E6045),
+                              child: Text('${_arapca[i]['numberInSurah']}',
+                                  style: const TextStyle(fontSize: 12, color: Colors.white)),
+                            ),
+                            Icon(
+                              aktif && _oynatiliyor ? Icons.volume_up : Icons.play_circle_outline,
+                              color: aktif ? const Color(0xFFD9A74A) : Colors.grey,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _arapca[i]['text'],
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(fontSize: 24, height: 1.8),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Okunuşu: ${_okunus[i]['text']}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontStyle: FontStyle.italic,
+                            color: Color(0xFF4ADE80),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Anlamı: ${_meal[i]['text']}',
+                          style: const TextStyle(fontSize: 15),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+class DualarEkrani extends StatelessWidget {
+  const DualarEkrani({super.key});
+
+  final List> _dualar = const [
+    {
+      'baslik': 'Sübhaneke Duası',
+      'arapca': 'سُبْحَانَكَ اللَّهُمَّ وَبِحَمْدِكَ وَتَبَارَكَ اسْمُكَ وَتَعَالَى جَدُّكَ وَلَا إِلَهَ غَيْرُكَ',
+      'okunus': 'Sübhânekellâhümme ve bi hamdik ve tebârakesmük ve teâlâ ceddük ve lâ ilâhe ğayrük.',
+      'anlam': 'Allah\'ım! Sen eksik sıfatlardan pak ve uzaksın. Seni daima böyle tenzih eder ve överim. Senin adın mübarektir. Varlığın her şeyden üstündür. Senden başka ilah yoktur.',
+    },
+    {
+      'baslik': 'Rabbena Atina Duası',
+      'arapca': 'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ',
+      'okunus': 'Rabbenâ âtinâ fiddünyâ haseneten ve fil âhireti haseneten ve kınâ azâbennâr.',
+      'anlam': 'Ey Rabbimiz! Bize dünyada da iyilik ver, ahirette de iyilik ver ve bizi cehennem azabından koru.',
+    },
+    {
+      'baslik': 'Ayetel Kürsi',
+      'arapca': 'اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ ۚ لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ',
+      'okunus': 'Allâhü lâ ilâhe illâ hüvel hayyül kayyûm, lâ te’huzühû sinetün ve lâ nevm...',
+      'anlam': 'Allah, kendisinden başka hiçbir ilah olmayandır. Diridir, kayyumdur. O\'nu ne bir uyuklama tutabilir, ne de bir uyku...',
+    },
+    {
+      'baslik': 'Yemek Duası',
+      'arapca': 'الْحَمْدُ لِلَّهِ الَّذِي أَطْعَمَنَا وَسَقَانَا وَجَعَلَنَا مُسْلِمِينَ',
+      'okunus': 'Elhamdülillâhillezî et’amenâ ve sekânâ ve cealenâ müslimîn.',
+      'anlam': 'Bizi yediren, içiren ve Müslüman kılan Allah\'a hamdolsun.',
+    },
+    {
+      'baslik': 'Nazar Duası (Kalem 51-52)',
+      'arapca': 'وَإِن يَكَادُ الَّذِينَ كَفَرُوا لَيُزْلِقُونَكَ بِأَبْصَارِهِمْ لَمَّا سَمِعُوا الذِّكْرَ',
+      'okunus': 'Ve in yekâdüllezîne keferû le yüzlikûneke bi ebsârihim lemmâ semiuz zikra ve yekûlûne innehû le mecnûn. Ve mâ hüve illâ zikrun lil âlemîn.',
+      'anlam': 'O inkâr edenler Zikr\'i (Kur\'an\'ı) işittikleri zaman, neredeyse seni gözleriyle devirivereceklerdi. Hâlâ da "Hiç şüphe yok o bir delidir" derler. Oysa o (Kur\'an), âlemler için ancak bir öğüttür.',
+    },
+    {
+      'baslik': 'Salavat-ı Şerife',
+      'arapca': 'اللَّهُمَّ صَلِّ عَلَى سَيِّدِنَا مُحَمَّدٍ وَعَلَى آلِ سَيِّدِنَا مُحَمَّدٍ',
+      'okunus': 'Allâhümme salli alâ seyyidinâ Muhammedin ve alâ âli seyyidinâ Muhammed.',
+      'anlam': 'Allah\'ım! Efendimiz Muhammed\'e ve Efendimiz Muhammed\'in ailesine salat ve selam eyle.',
+    },
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -567,3 +803,4 @@ class SureListesiEkrani extends StatelessWidget {
       ),
     );
   }
+}
