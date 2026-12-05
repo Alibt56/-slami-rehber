@@ -24,6 +24,10 @@ void main() async {
   await notificationsPlugin.initialize(
     const InitializationSettings(android: androidSettings, iOS: iosSettings),
   );
+  final androidImpl = notificationsPlugin.resolvePlatformSpecificImplementation<
+      AndroidFlutterLocalNotificationsPlugin>();
+  await androidImpl?.requestNotificationsPermission();
+  await androidImpl?.requestExactAlarmsPermission();
   runApp(const HuzurVaktiApp());
 }
 
@@ -261,34 +265,36 @@ class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
     }
   }
 
-  Future<void> _bildirimleriKur(PrayerTimes pt) async {
-    final vakitler = {
-      1: {'ad': 'İmsak / Sabah', 'zaman': pt.fajr},
-      2: {'ad': 'Öğle', 'zaman': pt.dhuhr},
-      3: {'ad': 'İkindi', 'zaman': pt.asr},
-      4: {'ad': 'Akşam', 'zaman': pt.maghrib},
-      5: {'ad': 'Yatsı', 'zaman': pt.isha},
-    };
-    for (final entry in vakitler.entries) {
-      final zaman = entry.value['zaman'] as DateTime;
-      if (zaman.isAfter(DateTime.now())) {
-        await notificationsPlugin.zonedSchedule(
-          entry.key,
-          '${entry.value['ad']} Vakti',
-          '${entry.value['ad']} namazı vakti girdi.',
-          tz.TZDateTime.from(zaman, tz.local),
-          const NotificationDetails(
-            android: AndroidNotificationDetails('namaz', 'Namaz Vakitleri',
-                importance: Importance.max, priority: Priority.high),
-            iOS: DarwinNotificationDetails(),
-          ),
-          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-        );
+    Future<void> _bildirimleriKur(PrayerTimes pt) async {
+    try {
+      final vakitler = {
+        1: {'ad': 'İmsak / Sabah', 'zaman': pt.fajr},
+        2: {'ad': 'Öğle', 'zaman': pt.dhuhr},
+        3: {'ad': 'İkindi', 'zaman': pt.asr},
+        4: {'ad': 'Akşam', 'zaman': pt.maghrib},
+        5: {'ad': 'Yatsı', 'zaman': pt.isha},
+      };
+      for (final entry in vakitler.entries) {
+        final zaman = entry.value['zaman'] as DateTime;
+        if (zaman.isAfter(DateTime.now())) {
+          await notificationsPlugin.zonedSchedule(
+            entry.key,
+            '${entry.value['ad']} Vakti',
+            '${entry.value['ad']} namazı vakti girdi.',
+            tz.TZDateTime.from(zaman, tz.local),
+            const NotificationDetails(
+              android: AndroidNotificationDetails('namaz', 'Namaz Vakitleri',
+                  importance: Importance.max, priority: Priority.high),
+              iOS: DarwinNotificationDetails(),
+            ),
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
+          );
+        }
       }
+    } catch (_) {}
     }
-  }
 
   @override
   Widget build(BuildContext context) {
