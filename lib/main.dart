@@ -200,7 +200,7 @@ class _NamazVakitleriEkraniState extends State<NamazVakitleriEkrani> {
 class SureListesiEkrani extends StatelessWidget {
   const SureListesiEkrani({super.key});
 
-  Future<List<dynamic>> _sureleriGetir() async {
+  Future _sureleriGetir() async {
     final res = await http.get(Uri.parse('https://api.alquran.cloud/v1/surah'));
     return json.decode(res.body)['data'];
   }
@@ -209,11 +209,11 @@ class SureListesiEkrani extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Kur\'an-ı Kerim (114 Sure)')),
-      body: FutureBuilder<List<dynamic>>(
+      body: FutureBuilder(
         future: _sureleriGetir(),
         builder: (context, snapshot) {
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          final sureler = snapshot.data!;
+          final sureler = snapshot.data as List;
           return ListView.builder(
             itemCount: sureler.length,
             itemBuilder: (context, index) {
@@ -247,7 +247,7 @@ class SureDetayEkrani extends StatelessWidget {
 
   const SureDetayEkrani({super.key, required this.sureNo, required this.sureAdi});
 
-  Future> _ayetleriGetir() async {
+  Future _ayetleriGetir() async {
     final url =
         'https://api.alquran.cloud/v1/surah/$sureNo/editions/quran-uthmani,tr.transliteration,tr.diyanet';
     final res = await http.get(Uri.parse(url));
@@ -263,13 +263,14 @@ class SureDetayEkrani extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(sureAdi)),
-      body: FutureBuilder>(
+      body: FutureBuilder(
         future: _ayetleriGetir(),
         builder: (context, snapshot) {
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          final arapca = snapshot.data!['arapca'];
-          final okunus = snapshot.data!['okunus'];
-          final meal = snapshot.data!['meal'];
+          final veri = snapshot.data as Map;
+          final arapca = veri['arapca'];
+          final okunus = veri['okunus'];
+          final meal = veri['meal'];
 
           return ListView.separated(
             padding: const EdgeInsets.all(16),
