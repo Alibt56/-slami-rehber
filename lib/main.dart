@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:audioplayers/audioplayers.dart';
 
 final FlutterLocalNotificationsPlugin notificationsPlugin =
     FlutterLocalNotificationsPlugin();
@@ -19,28 +21,60 @@ void main() async {
   await notificationsPlugin.initialize(
     const InitializationSettings(android: androidSettings, iOS: iosSettings),
   );
-  runApp(const IslamiRehberApp());
+  runApp(const HuzurVaktiApp());
 }
 
-class IslamiRehberApp extends StatelessWidget {
-  const IslamiRehberApp({super.key});
+class HuzurVaktiApp extends StatefulWidget {
+  const HuzurVaktiApp({super.key});
+
+  @override
+  State<HuzurVaktiApp> createState() => _HuzurVaktiAppState();
+}
+
+class _HuzurVaktiAppState extends State<HuzurVaktiApp> {
+  bool _karanlikMod = true;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'İslami Rehber',
+      title: 'Huzur Vakti',
       debugShowCheckedModeBanner: false,
+      themeMode: _karanlikMod ? ThemeMode.dark : ThemeMode.light,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F6B4E)),
+        brightness: Brightness.light,
+        scaffoldBackgroundColor: const Color(0xFFF3F6F4),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF0E6045),
+          brightness: Brightness.light,
+        ),
         useMaterial3: true,
       ),
-      home: const AnaSayfa(),
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: const Color(0xFF121513),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF0E6045),
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+      ),
+      home: AnaSayfa(
+        karanlikMod: _karanlikMod,
+        onTemaDegistir: () => setState(() => _karanlikMod = !_karanlikMod),
+      ),
     );
   }
 }
 
 class AnaSayfa extends StatefulWidget {
-  const AnaSayfa({super.key});
+  final bool karanlikMod;
+  final VoidCallback onTemaDegistir;
+
+  const AnaSayfa({
+    super.key,
+    required this.karanlikMod,
+    required this.onTemaDegistir,
+  });
 
   @override
   State<AnaSayfa> createState() => _AnaSayfaState();
@@ -49,67 +83,147 @@ class AnaSayfa extends StatefulWidget {
 class _AnaSayfaState extends State<AnaSayfa> {
   int _seciliSekme = 0;
 
-  final List<Widget> _ekranlar = const [
-    NamazVakitleriEkrani(),
-    SureListesiEkrani(),
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final ekranlar = [
+      HuzurAnaEkran(
+        karanlikMod: widget.karanlikMod,
+        onTemaDegistir: widget.onTemaDegistir,
+      ),
+      const SureListesiEkrani(),
+      const DualarEkrani(),
+    ];
+
     return Scaffold(
-      body: _ekranlar[_seciliSekme],
+      body: ekranlar[_seciliSekme],
       bottomNavigationBar: NavigationBar(
+        backgroundColor: widget.karanlikMod ? const Color(0xFF181C1A) : Colors.white,
+        indicatorColor: const Color(0xFF0E6045).withOpacity(0.25),
         selectedIndex: _seciliSekme,
-        onDestinationSelected: (index) => setState(() => _seciliSekme = index),
+        onDestinationSelected: (i) => setState(() => _seciliSekme = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.access_time), label: 'Namaz Vakitleri'),
-          NavigationDestination(icon: Icon(Icons.menu_book), label: 'Kur\'an-ı Kerim'),
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Ana Sayfa'),
+          NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book), label: 'Kur\'an'),
+          NavigationDestination(icon: Icon(Icons.favorite_border), selectedIcon: Icon(Icons.favorite), label: 'Dualar'),
         ],
       ),
     );
   }
 }
 
-class NamazVakitleriEkrani extends StatefulWidget {
-  const NamazVakitleriEkrani({super.key});
+// --- 1. EKRAN: GÖRSELDEKİ HUZUR VAKTİ ANA EKRANI ---
+class HuzurAnaEkran extends StatefulWidget {
+  final bool karanlikMod;
+  final VoidCallback onTemaDegistir;
+
+  const HuzurAnaEkran({
+    super.key,
+    required this.karanlikMod,
+    required this.onTemaDegistir,
+  });
 
   @override
-  State<NamazVakitleriEkrani> createState() => _NamazVakitleriEkraniState();
+  State<HuzurAnaEkran> createState() => _HuzurAnaEkranState();
 }
 
-class _NamazVakitleriEkraniState extends State<NamazVakitleriEkrani> {
+class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
   PrayerTimes? _prayerTimes;
-  String _durum = 'Konum alınıyor...';
+  String _sehir = 'İstanbul';
   bool _bildirimAktif = true;
+  Timer? _sayacTimer;
+  String _kalanSure = '00:00:00';
+  String _siradakiVakitAdi = 'İmsak';
+
+  final Map<String, bool> _namazTakibi = {
+    'Sabah': false,
+    'Öğle': false,
+    'İkindi': false,
+    'Akşam': false,
+    'Yatsı': false,
+  };
 
   @override
   void initState() {
     super.initState();
-    _vakitleriHesapla();
+    _vakitleriHesapla(41.0082, 28.9784, 'İstanbul');
+    _gpsKonumAl();
+    _sayacTimer = Timer.periodic(const Duration(seconds: 1), (_) => _geriSayimGuncelle());
   }
 
-  Future<void> _vakitleriHesapla() async {
+  @override
+  void dispose() {
+    _sayacTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _gpsKonumAl() async {
     try {
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+      LocationPermission perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
       }
-      Position pos = await Geolocator.getCurrentPosition();
+      if (perm == LocationPermission.whileInUse || perm == LocationPermission.always) {
+        Position pos = await Geolocator.getCurrentPosition();
+        _vakitleriHesapla(pos.latitude, pos.longitude, 'GPS Konum');
+      }
+    } catch (_) {}
+  }
 
-      final coordinates = Coordinates(pos.latitude, pos.longitude);
-      final params = CalculationMethod.turkey.getParameters();
-      params.madhab = Madhab.hanafi;
+  void _vakitleriHesapla(double lat, double lon, String konumAdi) {
+    final coordinates = Coordinates(lat, lon);
+    final params = CalculationMethod.turkey.getParameters();
+    params.madhab = Madhab.hanafi;
+    final pt = PrayerTimes(coordinates, DateComponents.from(DateTime.now()), params);
 
-      final prayerTimes = PrayerTimes(
-        coordinates,
-        DateComponents.from(DateTime.now()),
-        params,
-      );
+    setState(() {
+      _prayerTimes = pt;
+      _sehir = konumAdi;
+    });
+    _geriSayimGuncelle();
+    if (_bildirimAktif) _bildirimleriKur(pt);
+  }
 
-      setState(() => _prayerTimes = prayerTimes);
-      if (_bildirimAktif) _bildirimleriKur(prayerTimes);
-    } catch (e) {
-      setState(() => _durum = 'Konum izni gerekli: $e');
+  void _geriSayimGuncelle() {
+    if (_prayerTimes == null) return;
+    final simdi = DateTime.now();
+    final pt = _prayerTimes!;
+
+    DateTime hedef;
+    String ad;
+
+    if (simdi.isBefore(pt.fajr)) {
+      hedef = pt.fajr;
+      ad = 'İmsak';
+    } else if (simdi.isBefore(pt.sunrise)) {
+      hedef = pt.sunrise;
+      ad = 'Güneş';
+    } else if (simdi.isBefore(pt.dhuhr)) {
+      hedef = pt.dhuhr;
+      ad = 'Öğle';
+    } else if (simdi.isBefore(pt.asr)) {
+      hedef = pt.asr;
+      ad = 'İkindi';
+    } else if (simdi.isBefore(pt.maghrib)) {
+      hedef = pt.maghrib;
+      ad = 'Akşam';
+    } else if (simdi.isBefore(pt.isha)) {
+      hedef = pt.isha;
+      ad = 'Yatsı';
+    } else {
+      hedef = pt.fajr.add(const Duration(days: 1));
+      ad = 'İmsak';
+    }
+
+    final fark = hedef.difference(simdi);
+    final saat = fark.inHours.toString().padLeft(2, '0');
+    final dk = (fark.inMinutes % 60).toString().padLeft(2, '0');
+    final sn = (fark.inSeconds % 60).toString().padLeft(2, '0');
+
+    if (mounted) {
+      setState(() {
+        _siradakiVakitAdi = ad;
+        _kalanSure = '$saat:$dk:$sn';
+      });
     }
   }
 
@@ -121,7 +235,6 @@ class _NamazVakitleriEkraniState extends State<NamazVakitleriEkrani> {
       4: {'ad': 'Akşam', 'zaman': pt.maghrib},
       5: {'ad': 'Yatsı', 'zaman': pt.isha},
     };
-
     for (final entry in vakitler.entries) {
       final zaman = entry.value['zaman'] as DateTime;
       if (zaman.isAfter(DateTime.now())) {
@@ -131,12 +244,8 @@ class _NamazVakitleriEkraniState extends State<NamazVakitleriEkrani> {
           '${entry.value['ad']} namazı vakti girdi.',
           tz.TZDateTime.from(zaman, tz.local),
           const NotificationDetails(
-            android: AndroidNotificationDetails(
-              'namaz_vakitleri',
-              'Namaz Vakitleri',
-              importance: Importance.max,
-              priority: Priority.high,
-            ),
+            android: AndroidNotificationDetails('namaz', 'Namaz Vakitleri',
+                importance: Importance.max, priority: Priority.high),
             iOS: DarwinNotificationDetails(),
           ),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
@@ -147,56 +256,274 @@ class _NamazVakitleriEkraniState extends State<NamazVakitleriEkrani> {
     }
   }
 
+  String _turkceTarih() {
+    final aylar = [
+      '', 'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+      'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'
+    ];
+    final gunler = [
+      '', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'
+    ];
+    final now = DateTime.now();
+    return '${now.day} ${aylar[now.month]} ${now.year} ${gunler[now.weekday]}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final format = DateFormat('HH:mm');
+    final kilinanSayisi = _namazTakibi.values.where((v) => v).length;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Namaz Vakitleri'),
-        actions: [
-          IconButton(
-            icon: Icon(_bildirimAktif ? Icons.notifications_active : Icons.notifications_off),
-            onPressed: () {
-              setState(() => _bildirimAktif = !_bildirimAktif);
-              if (_bildirimAktif && _prayerTimes != null) {
-                _bildirimleriKur(_prayerTimes!);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Namaz vakti bildirimleri kuruldu')),
-                );
-              }
-            },
-          )
-        ],
-      ),
-      body: _prayerTimes == null
-          ? Center(child: Text(_durum))
-          : ListView(
-              padding: const EdgeInsets.all(16),
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            // ÜST BAR
+            Row(
               children: [
-                _vakitKarti('İmsak', format.format(_prayerTimes!.fajr)),
-                _vakitKarti('Güneş', format.format(_prayerTimes!.sunrise)),
-                _vakitKarti('Öğle', format.format(_prayerTimes!.dhuhr)),
-                _vakitKarti('İkindi', format.format(_prayerTimes!.asr)),
-                _vakitKarti('Akşam', format.format(_prayerTimes!.maghrib)),
-                _vakitKarti('Yatsı', format.format(_prayerTimes!.isha)),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0E6045).withOpacity(0.25),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.nightlight_round, color: Color(0xFF4ADE80), size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Huzur Vakti', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                      Text('Günlük İbadet & Kur\'an Rehberi', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    ],
+                  ),
+                ),
+                IconButton.filledTonal(
+                  onPressed: () {
+                    setState(() => _bildirimAktif = !_bildirimAktif);
+                    if (_bildirimAktif && _prayerTimes != null) {
+                      _bildirimleriKur(_prayerTimes!);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Ezan vakti bildirimleri aktif edildi')),
+                      );
+                    }
+                  },
+                  icon: Icon(
+                    _bildirimAktif ? Icons.notifications_active : Icons.notifications_off,
+                    color: const Color(0xFF4ADE80),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filledTonal(
+                  onPressed: widget.onTemaDegistir,
+                  icon: Icon(widget.karanlikMod ? Icons.light_mode : Icons.dark_mode),
+                ),
               ],
             ),
+            const SizedBox(height: 16),
+
+            // ANA YEŞİL VAKİT KARTI
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF0E684B), Color(0xFF094733)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.location_on, color: Color(0xFF6EE7B7), size: 18),
+                          const SizedBox(width: 6),
+                          Text(_sehir, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16)),
+                        ],
+                      ),
+                      InkWell(
+                        onTap: _gpsKonumAl,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.15),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(Icons.my_location, color: Color(0xFF6EE7B7), size: 14),
+                              SizedBox(width: 4),
+                              Text('GPS Konum', style: TextStyle(color: Colors.white, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      const Text('Sıradaki Vakit: ', style: TextStyle(color: Colors.white70, fontSize: 15)),
+                      Text(_siradakiVakitAdi, style: const TextStyle(color: Color(0xFF4ADE80), fontSize: 16, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _kalanSure,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 40,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                  Text(_turkceTarih(), style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                  const SizedBox(height: 18),
+
+                  // 6'LI VAKİT IZGARASI
+                  if (_prayerTimes != null)
+                    GridView.count(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisCount: 3,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 1.25,
+                      children: [
+                        _vakitKutu('İmsak', format.format(_prayerTimes!.fajr), _siradakiVakitAdi == 'İmsak'),
+                        _vakitKutu('Güneş', format.format(_prayerTimes!.sunrise), _siradakiVakitAdi == 'Güneş'),
+                        _vakitKutu('Öğle', format.format(_prayerTimes!.dhuhr), _siradakiVakitAdi == 'Öğle'),
+                        _vakitKutu('İkindi', format.format(_prayerTimes!.asr), _siradakiVakitAdi == 'İkindi'),
+                        _vakitKutu('Akşam', format.format(_prayerTimes!.maghrib), _siradakiVakitAdi == 'Akşam'),
+                        _vakitKutu('Yatsı', format.format(_prayerTimes!.isha), _siradakiVakitAdi == 'Yatsı'),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // BUGÜNKÜ NAMAZ TAKİBİ KARTI
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: widget.karanlikMod ? const Color(0xFF1A1E1C) : Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.grey.withOpacity(0.2)),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.check_circle_outline, color: Color(0xFF4ADE80)),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Bugünkü Namaz Takibi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                            Text('Vakitleri kıldıkça işaretleyin', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0E6045).withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text('$kilinanSayisi/5', style: const TextStyle(color: Color(0xFF4ADE80), fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: _namazTakibi.keys.map((vakit) {
+                      final kilindi = _namazTakibi[vakit]!;
+                      return Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => _namazTakibi[vakit] = !kilindi),
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            decoration: BoxDecoration(
+                              color: kilindi
+                                  ? const Color(0xFF0E6045)
+                                  : (widget.karanlikMod ? const Color(0xFF232825) : const Color(0xFFEBF0ED)),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: kilindi ? const Color(0xFF4ADE80) : Colors.transparent,
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  kilindi ? Icons.check_circle : Icons.radio_button_unchecked,
+                                  size: 16,
+                                  color: kilindi ? Colors.white : Colors.grey,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  vakit,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: kilindi ? Colors.white : null,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _vakitKarti(String ad, String saat) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
-        leading: const Icon(Icons.mosque, color: Color(0xFF0F6B4E)),
-        title: Text(ad, style: const TextStyle(fontWeight: FontWeight.bold)),
-        trailing: Text(saat, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+  Widget _vakitKutu(String ad, String saat, bool aktif) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: aktif ? const Color(0xFFD9A74A) : Colors.black.withOpacity(0.22),
+        borderRadius: BorderRadius.circular(14),
+        border: aktif ? Border.all(color: Colors.white70, width: 1.5) : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(ad, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)),
+              const Icon(Icons.notifications, color: Color(0xFFFDE047), size: 15),
+            ],
+          ),
+          Text(
+            saat,
+            style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold),
+          ),
+        ],
       ),
     );
   }
 }
 
+// --- 2. EKRAN: SESLİ TİLAVET VE OTOMATİK TAKİPLİ KUR'AN-I KERİM ---
 class SureListesiEkrani extends StatelessWidget {
   const SureListesiEkrani({super.key});
 
@@ -208,103 +535,35 @@ class SureListesiEkrani extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Kur\'an-ı Kerim (114 Sure)')),
-      body: FutureBuilder(
-        future: _sureleriGetir(),
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          final sureler = snapshot.data as List;
-          return ListView.builder(
-            itemCount: sureler.length,
-            itemBuilder: (context, index) {
-              final sure = sureler[index];
-              return ListTile(
-                leading: CircleAvatar(child: Text('${sure['number']}')),
-                title: Text(sure['englishName']),
-                subtitle: Text('${sure['numberOfAyahs']} Ayet'),
-                trailing: Text(sure['name'], style: const TextStyle(fontSize: 18)),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => SureDetayEkrani(
-                      sureNo: sure['number'],
-                      sureAdi: sure['englishName'],
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-}
-
-class SureDetayEkrani extends StatelessWidget {
-  final int sureNo;
-  final String sureAdi;
-
-  const SureDetayEkrani({super.key, required this.sureNo, required this.sureAdi});
-
-  Future _ayetleriGetir() async {
-    final url =
-        'https://api.alquran.cloud/v1/surah/$sureNo/editions/quran-uthmani,tr.transliteration,tr.diyanet';
-    final res = await http.get(Uri.parse(url));
-    final data = json.decode(res.body)['data'];
-    return {
-      'arapca': data[0]['ayahs'],
-      'okunus': data[1]['ayahs'],
-      'meal': data[2]['ayahs'],
-    };
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(sureAdi)),
-      body: FutureBuilder(
-        future: _ayetleriGetir(),
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          final veri = snapshot.data as Map;
-          final arapca = veri['arapca'];
-          final okunus = veri['okunus'];
-          final meal = veri['meal'];
-
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: arapca.length,
-            separatorBuilder: (_, __) => const Divider(height: 24),
-            itemBuilder: (context, i) {
-              return Column(
+      appBar: AppBar(title: const Text('Günlük Dualar & Sureler')),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(14),
+        itemCount: _dualar.length,
+        itemBuilder: (context, i) {
+          final dua = _dualar[i];
+          return Card(
+            margin: const EdgeInsets.only(bottom: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '${arapca[i]['text']} ﴿${arapca[i]['numberInSurah']}﴾',
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(fontSize: 24, height: 1.8),
-                  ),
+                  Text(dua['baslik']!,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFFD9A74A))),
+                  const SizedBox(height: 10),
+                  Text(dua['arapca']!,
+                      textAlign: TextAlign.right, style: const TextStyle(fontSize: 22, height: 1.7)),
                   const SizedBox(height: 8),
-                  Text(
-                    'Okunuşu: ${okunus[i]['text']}',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontStyle: FontStyle.italic,
-                      color: Colors.teal.shade800,
-                    ),
-                  ),
+                  Text('Okunuşu: ${dua['okunus']}',
+                      style: const TextStyle(fontStyle: FontStyle.italic, color: Color(0xFF4ADE80))),
                   const SizedBox(height: 6),
-                  Text(
-                    'Anlamı: ${meal[i]['text']}',
-                    style: const TextStyle(fontSize: 15),
-                  ),
+                  Text('Anlamı: ${dua['anlam']}'),
                 ],
-              );
-            },
+              ),
+            ),
           );
         },
       ),
     );
   }
-}
