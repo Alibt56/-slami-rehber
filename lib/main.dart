@@ -694,9 +694,9 @@ class _SureDetayEkraniState extends State<SureDetayEkrani> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Directionality(
-                          textDirection: TextDirection.values[0],
-                         child: Wrap(
+                        Align(
+                         alignment: Alignment.centerRight,
+                          child: Wrap(
                             spacing: 6,
                             runSpacing: 6,
                             children: List.generate(kelimeler.length, (kIdx) {
