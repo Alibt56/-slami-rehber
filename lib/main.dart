@@ -729,7 +729,7 @@ class _SureDetayEkraniState extends State<SureDetayEkrani> {
 class DualarEkrani extends StatelessWidget {
   const DualarEkrani({super.key});
 
-  final List> _dualar = const [
+  final List _dualar = const [
     {
       'baslik': 'Sübhaneke Duası',
       'arapca': 'سُبْحَانَكَ اللَّهُمَّ وَبِحَمْدِكَ وَتَبَارَكَ اسْمُكَ وَتَعَالَى جَدُّكَ وَلَا إِلَهَ غَيْرُكَ',
