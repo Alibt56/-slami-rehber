@@ -12,9 +12,76 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Android Dosyalarini Olustur ve Ayarla
+      - name: Android ve Widget Dosyalarini Olustur
         run: |
           flutter create --platforms=android .
+          sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts || true
+          echo -e '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}' >> android/app/build.gradle.kts || true
+
+          mkdir -p android/app/src/main/res/layout android/app/src/main/res/xml
+
+          cat << 'EOF' > android/app/src/main/res/layout/gunun_ayeti_widget.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:orientation="vertical"
+              android:padding="14dp"
+              android:background="#0E6045">
+              <TextView
+                  android:id="@+id/widget_title"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:text="Huzur Vakti - Günün Ayeti"
+                  android:textColor="#FDE047"
+                  android:textStyle="bold"
+                  android:textSize="13sp" />
+              <TextView
+                  android:id="@+id/widget_message"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="6dp"
+                  android:text="Şüphesiz güçlükle beraber bir kolaylık vardır. (İnşirah, 5)"
+                  android:textColor="#FFFFFF"
+                  android:textSize="13sp" />
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > android/app/src/main/res/xml/gunun_ayeti_info.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="250dp"
+              android:minHeight="80dp"
+              android:updatePeriodMillis="86400000"
+              android:initialLayout="@layout/gunun_ayeti_widget"
+              android:resizeMode="horizontal|vertical"
+              android:widgetCategory="home_screen" />
+          EOF
+
+          PKG_PATH=$(find android/app/src/main/kotlin -name "MainActivity.kt" | xargs dirname)
+          PKG_NAME=$(grep "namespace" android/app/build.gradle.kts | cut -d'"' -f2)
+
+          cat << EOF > "$PKG_PATH/GununAyetiWidget.kt"
+          package $PKG_NAME
+          import android.appwidget.AppWidgetManager
+          import android.content.Context
+          import android.content.SharedPreferences
+          import android.widget.RemoteViews
+          import es.antonborri.home_widget.HomeWidgetProvider
+
+          class GununAyetiWidget : HomeWidgetProvider() {
+              override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray, widgetData: SharedPreferences) {
+                  appWidgetIds.forEach { widgetId ->
+                      val views = RemoteViews(context.packageName, R.layout.gunun_ayeti_widget).apply {
+                          setTextViewText(R.id.widget_title, widgetData.getString("title", "Huzur Vakti - Günün Ayeti"))
+                          setTextViewText(R.id.widget_message, widgetData.getString("message", "Şüphesiz güçlükle beraber bir kolaylık vardır."))
+                      }
+                      appWidgetManager.updateAppWidget(widgetId, views)
+                  }
+              }
+          }
+          EOF
+
           sed -i '/<application/i \
           <uses-permission android:name="android.permission.INTERNET"/>\
           <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\
@@ -22,13 +89,14 @@ jobs:
           <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\
           <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>' android/app/src/main/AndroidManifest.xml
 
-          if [ -f "android/app/build.gradle.kts" ]; then
-            sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts
-            echo -e '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}' >> android/app/build.gradle.kts
-          else
-            sed -i 's/compileOptions {/compileOptions {\n        coreLibraryDesugaringEnabled true/' android/app/build.gradle
-            echo -e '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}' >> android/app/build.gradle
-          fi
+          sed -i '/<\/application>/i \
+          <receiver android:name=".GununAyetiWidget" android:exported="true">\
+              <intent-filter>\
+                  <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />\
+              </intent-filter>\
+              <meta-data android:name="android.appwidget.provider" android:resource="@xml/gunun_ayeti_info" />\
+          </receiver>' android/app/src/main/AndroidManifest.xml
+
       - name: APK Derle
         run: flutter build apk --release
       - name: APK Dosyasini Yukle
