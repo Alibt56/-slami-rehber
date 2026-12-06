@@ -154,13 +154,23 @@ class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
     'Yatsı': false,
   };
 
-  @override
+    @override
   void initState() {
     super.initState();
     _vakitleriHesapla(41.0082, 28.9784, 'İstanbul');
-    _gpsKonumAl();
-    _rastgeleAyetGetir();
     _sayacTimer = Timer.periodic(const Duration(seconds: 1), (_) => _geriSayimGuncelle());
+    Future.delayed(const Duration(seconds: 2), () async {
+      try {
+        tz.initializeTimeZones();
+        const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+        await notificationsPlugin.initialize(const InitializationSettings(android: androidSettings));
+        final androidImpl = notificationsPlugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        await androidImpl?.requestNotificationsPermission();
+      } catch (_) {}
+      _gpsKonumAl();
+      _rastgeleAyetGetir();
+    });
   }
 
   @override
