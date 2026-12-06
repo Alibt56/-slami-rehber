@@ -12,7 +12,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Android Yapilandir, Isim ve Ikon Olustur
+      - name: Android Yapilandir
         run: |
           flutter create --platforms=android .
           sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts || true
@@ -50,7 +50,7 @@ jobs:
               os.makedirs(d, exist_ok=True)
               open(f"{d}/ic_launcher.png", "wb").write(make_png(sz, sz))
           '
-          mkdir -p android/app/src/main/res/layout android/app/src/main/res/xml
+                    mkdir -p android/app/src/main/res/layout android/app/src/main/res/xml
 
           cat << 'EOF' > android/app/src/main/res/layout/gunun_ayeti_widget.xml
           <?xml version="1.0" encoding="utf-8"?>
@@ -122,7 +122,7 @@ jobs:
           </receiver>' android/app/src/main/AndroidManifest.xml
 
       - name: APK Derle
-        run: flutter build apk --release
+        run: flutter build apk --release --no-shrink
       - name: APK Dosyasini Yukle
         uses: actions/upload-artifact@v4
         with:
