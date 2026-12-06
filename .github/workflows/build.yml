@@ -15,10 +15,8 @@ jobs:
       - name: Android Yapilandir, Isim ve Ikon Olustur
         run: |
           flutter create --platforms=android .
-          
           sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts || true
           echo -e '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}' >> android/app/build.gradle.kts || true
-
           sed -i 's/android:label="[^"]*"/android:label="Huzur Vakti"/' android/app/src/main/AndroidManifest.xml
 
           sed -i '/<application/i \
@@ -29,26 +27,30 @@ jobs:
           <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>' android/app/src/main/AndroidManifest.xml
 
           python3 -c '
-          import os, subprocess
-          try:
-              from PIL import Image, ImageDraw
-          except ImportError:
-              subprocess.check_call(["pip", "install", "pillow"])
-              from PIL import Image, ImageDraw
+          import os, zlib, struct
+          def make_png(w, h):
+              raw = bytearray()
+              cx, cy = w / 2.0, h / 2.0
+              r_out, r_in = w * 0.34, w * 0.27
+              for y in range(h):
+                  raw.append(0)
+                  for x in range(w):
+                      d1 = ((x - cx)**2 + (y - cy)**2)**0.5
+                      d2 = ((x - (cx + w*0.13))**2 + (y - (cy - h*0.04))**2)**0.5
+                      if d1 <= r_out and d2 > r_in:
+                          raw.extend([217, 167, 74, 255])
+                      else:
+                          raw.extend([14, 96, 69, 255])
+              def chunk(t, d):
+                  return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+              return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b"")
 
-          sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
-          for folder, size in sizes.items():
-              img = Image.new("RGBA", (size, size), (14, 96, 69, 255))
-              draw = ImageDraw.Draw(img)
-              pad = int(size * 0.18)
-              draw.ellipse([pad, pad, size - pad, size - pad], fill=(217, 167, 74, 255))
-              offset = int(size * 0.14)
-              draw.ellipse([pad + offset, pad - int(offset*0.3), size - pad + offset, size - pad - int(offset*0.3)], fill=(14, 96, 69, 255))
-              out_dir = f"android/app/src/main/res/{folder}"
-              os.makedirs(out_dir, exist_ok=True)
-              img.save(f"{out_dir}/ic_launcher.png")
+          for folder, sz in [("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)]:
+              d = f"android/app/src/main/res/{folder}"
+              os.makedirs(d, exist_ok=True)
+              open(f"{d}/ic_launcher.png", "wb").write(make_png(sz, sz))
           '
-           mkdir -p android/app/src/main/res/layout android/app/src/main/res/xml
+          mkdir -p android/app/src/main/res/layout android/app/src/main/res/xml
 
           cat << 'EOF' > android/app/src/main/res/layout/gunun_ayeti_widget.xml
           <?xml version="1.0" encoding="utf-8"?>
