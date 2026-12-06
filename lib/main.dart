@@ -10,8 +10,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter_compass/flutter_compass.dart';
-import 'package:home_widget/home_widget.dart';
 
 final FlutterLocalNotificationsPlugin notificationsPlugin =
     FlutterLocalNotificationsPlugin();
@@ -199,9 +197,7 @@ class _HuzurAnaEkranState extends State<HuzurAnaEkran> {
           _ayetYukleniyor = false;
         });
       }
-      await HomeWidget.saveWidgetData('title', 'Huzur Vakti - Günün Ayeti');
-      await HomeWidget.saveWidgetData('message', tamMetin);
-      await HomeWidget.updateWidget(androidName: 'GununAyetiWidget');
+      
     } catch (_) {
       if (mounted) setState(() => _ayetYukleniyor = false);
     }
@@ -755,59 +751,35 @@ class KibleEkrani extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Kıble Pusulası')),
-      body: StreamBuilder(
-        stream: FlutterCompass.events,
-        builder: (context, snapshot) {
-          if (!snapshot.hasData || snapshot.data?.heading == null) {
-            return const Center(child: Text('Pusula sensörü okunuyor... Telefonu düz tutun.'));
-          }
-          final yon = snapshot.data!.heading!;
-          // Türkiye için ortalama Kıble açısı (~151 derece Güneydoğu)
-          final kibleFark = (151 - yon) * (pi / 180);
-          final hizali = (yon - 151).abs() < 8;
-
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  hizali ? 'KIBLE YÖNÜ DOĞRU' : 'Telefonu Kabe Simgesine Çevirin',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: hizali ? const Color(0xFF4ADE80) : const Color(0xFFD9A74A),
-                  ),
-                ),
-                const SizedBox(height: 30),
-                Transform.rotate(
-                  angle: kibleFark,
-                  child: Container(
-                    width: 240,
-                    height: 240,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: hizali ? const Color(0xFF4ADE80) : const Color(0xFFD9A74A),
-                        width: 6,
-                      ),
-                    ),
-                    child: const Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.navigation, size: 70, color: Color(0xFF4ADE80)),
-                        SizedBox(height: 8),
-                        Text('KABE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Text('Pusula Açısı: ${yon.toStringAsFixed(0)}°', style: const TextStyle(fontSize: 16)),
-              ],
+      appBar: AppBar(title: const Text('Kıble Yönü')),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Text(
+              'Türkiye İçin Kıble Açısı: 151° (Güneydoğu)',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFFD9A74A)),
             ),
-          );
-        },
+            const SizedBox(height: 24),
+            Container(
+              width: 220,
+              height: 220,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFF4ADE80), width: 6),
+              ),
+              child: const Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.explore, size: 72, color: Color(0xFF4ADE80)),
+                  SizedBox(height: 8),
+                  Text('KABE YÖNÜ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                  Text('151° GD', style: TextStyle(color: Colors.grey)),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
