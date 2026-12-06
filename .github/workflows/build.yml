@@ -12,13 +12,43 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Android ve Widget Dosyalarini Olustur
+      - name: Android Yapilandir, Isim ve Ikon Olustur
         run: |
           flutter create --platforms=android .
+          
           sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts || true
           echo -e '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}' >> android/app/build.gradle.kts || true
 
-          mkdir -p android/app/src/main/res/layout android/app/src/main/res/xml
+          sed -i 's/android:label="[^"]*"/android:label="Huzur Vakti"/' android/app/src/main/AndroidManifest.xml
+
+          sed -i '/<application/i \
+          <uses-permission android:name="android.permission.INTERNET"/>\
+          <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\
+          <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\
+          <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\
+          <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>' android/app/src/main/AndroidManifest.xml
+
+          python3 -c '
+          import os, subprocess
+          try:
+              from PIL import Image, ImageDraw
+          except ImportError:
+              subprocess.check_call(["pip", "install", "pillow"])
+              from PIL import Image, ImageDraw
+
+          sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
+          for folder, size in sizes.items():
+              img = Image.new("RGBA", (size, size), (14, 96, 69, 255))
+              draw = ImageDraw.Draw(img)
+              pad = int(size * 0.18)
+              draw.ellipse([pad, pad, size - pad, size - pad], fill=(217, 167, 74, 255))
+              offset = int(size * 0.14)
+              draw.ellipse([pad + offset, pad - int(offset*0.3), size - pad + offset, size - pad - int(offset*0.3)], fill=(14, 96, 69, 255))
+              out_dir = f"android/app/src/main/res/{folder}"
+              os.makedirs(out_dir, exist_ok=True)
+              img.save(f"{out_dir}/ic_launcher.png")
+          '
+           mkdir -p android/app/src/main/res/layout android/app/src/main/res/xml
 
           cat << 'EOF' > android/app/src/main/res/layout/gunun_ayeti_widget.xml
           <?xml version="1.0" encoding="utf-8"?>
@@ -64,30 +94,22 @@ jobs:
           cat << EOF > "$PKG_PATH/GununAyetiWidget.kt"
           package $PKG_NAME
           import android.appwidget.AppWidgetManager
+          import android.appwidget.AppWidgetProvider
           import android.content.Context
-          import android.content.SharedPreferences
           import android.widget.RemoteViews
-          import es.antonborri.home_widget.HomeWidgetProvider
 
-          class GununAyetiWidget : HomeWidgetProvider() {
-              override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray, widgetData: SharedPreferences) {
-                  appWidgetIds.forEach { widgetId ->
-                      val views = RemoteViews(context.packageName, R.layout.gunun_ayeti_widget).apply {
-                          setTextViewText(R.id.widget_title, widgetData.getString("title", "Huzur Vakti - Günün Ayeti"))
-                          setTextViewText(R.id.widget_message, widgetData.getString("message", "Şüphesiz güçlükle beraber bir kolaylık vardır."))
-                      }
+          class GununAyetiWidget : AppWidgetProvider() {
+              override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+                  val prefs = context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
+                  for (widgetId in appWidgetIds) {
+                      val views = RemoteViews(context.packageName, R.layout.gunun_ayeti_widget)
+                      views.setTextViewText(R.id.widget_title, prefs.getString("title", "Huzur Vakti - Günün Ayeti"))
+                      views.setTextViewText(R.id.widget_message, prefs.getString("message", "Şüphesiz güçlükle beraber bir kolaylık vardır."))
                       appWidgetManager.updateAppWidget(widgetId, views)
                   }
               }
           }
           EOF
-
-          sed -i '/<application/i \
-          <uses-permission android:name="android.permission.INTERNET"/>\
-          <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\
-          <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\
-          <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\
-          <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>' android/app/src/main/AndroidManifest.xml
 
           sed -i '/<\/application>/i \
           <receiver android:name=".GununAyetiWidget" android:exported="true">\
