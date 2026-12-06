@@ -15,87 +15,43 @@ jobs:
       - name: Android Yapilandir
         run: |
           flutter create --platforms=android .
-          sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts || true
+          
+          cat << 'EOF' > android/app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <application
+                  android:label="Huzur Vakti"
+                  android:name="${applicationName}"
+                  android:icon="@mipmap/ic_launcher">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop"
+                      android:taskAffinity=""
+                      android:theme="@style/LaunchTheme"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+                      android:hardwareAccelerated="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <meta-data
+                        android:name="io.flutter.embedding.android.NormalTheme"
+                        android:resource="@style/NormalTheme"
+                        />
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <meta-data
+                      android:name="flutterEmbedding"
+                      android:value="2" />
+              </application>
+          </manifest>
+          EOF
+                    sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts || true
           echo -e '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}' >> android/app/build.gradle.kts || true
-          sed -i 's/android:label="[^"]*"/android:label="Huzur Vakti"/' android/app/src/main/AndroidManifest.xml
-
-          sed -i '/<application/i \
-          <uses-permission android:name="android.permission.INTERNET"/>\
-          <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\
-          <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\
-          <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\
-          <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>' android/app/src/main/AndroidManifest.xml
-
-          mkdir -p android/app/src/main/res/layout android/app/src/main/res/xml
-
-          cat << 'EOF' > android/app/src/main/res/layout/gunun_ayeti_widget.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              android:layout_width="match_parent"
-              android:layout_height="match_parent"
-              android:orientation="vertical"
-              android:padding="14dp"
-              android:background="#0E6045">
-              <TextView
-                  android:id="@+id/widget_title"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:text="Huzur Vakti - Günün Ayeti"
-                  android:textColor="#FDE047"
-                  android:textStyle="bold"
-                  android:textSize="13sp" />
-              <TextView
-                  android:id="@+id/widget_message"
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:layout_marginTop="6dp"
-                  android:text="Şüphesiz güçlükle beraber bir kolaylık vardır. (İnşirah, 5)"
-                  android:textColor="#FFFFFF"
-                  android:textSize="13sp" />
-          </LinearLayout>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/xml/gunun_ayeti_info.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-              android:minWidth="250dp"
-              android:minHeight="80dp"
-              android:updatePeriodMillis="86400000"
-              android:initialLayout="@layout/gunun_ayeti_widget"
-              android:resizeMode="horizontal|vertical"
-              android:widgetCategory="home_screen" />
-          EOF
-
-          PKG_PATH=$(find android/app/src/main/kotlin -name "MainActivity.kt" | xargs dirname)
-          PKG_NAME=$(grep "namespace" android/app/build.gradle.kts | cut -d'"' -f2)
-
-          cat << EOF > "$PKG_PATH/GununAyetiWidget.kt"
-          package $PKG_NAME
-          import android.appwidget.AppWidgetManager
-          import android.appwidget.AppWidgetProvider
-          import android.content.Context
-          import android.widget.RemoteViews
-
-          class GununAyetiWidget : AppWidgetProvider() {
-              override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-                  val prefs = context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
-                  for (widgetId in appWidgetIds) {
-                      val views = RemoteViews(context.packageName, R.layout.gunun_ayeti_widget)
-                      views.setTextViewText(R.id.widget_title, prefs.getString("title", "Huzur Vakti - Günün Ayeti"))
-                      views.setTextViewText(R.id.widget_message, prefs.getString("message", "Şüphesiz güçlükle beraber bir kolaylık vardır."))
-                      appWidgetManager.updateAppWidget(widgetId, views)
-                  }
-              }
-          }
-          EOF
-
-          sed -i '/<\/application>/i \
-          <receiver android:name=".GununAyetiWidget" android:exported="true">\
-              <intent-filter>\
-                  <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />\
-              </intent-filter>\
-              <meta-data android:name="android.appwidget.provider" android:resource="@xml/gunun_ayeti_info" />\
-          </receiver>' android/app/src/main/AndroidManifest.xml
 
       - name: APK Derle
         run: flutter build apk --release --no-shrink
