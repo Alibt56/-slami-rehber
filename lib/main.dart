@@ -747,41 +747,111 @@ class _SureDetayEkraniState extends State<SureDetayEkrani> {
     );
   }
 }
-class KibleEkrani extends StatelessWidget {
+class KibleEkrani extends StatefulWidget {
   const KibleEkrani({super.key});
 
   @override
+  State<KibleEkrani> createState() => _KibleEkraniState();
+}
+
+class _KibleEkraniState extends State<KibleEkrani> {
+  double _pusulaAcisi = 0;
+  bool _sensorVar = true;
+  StreamSubscription<MagnetometerEvent>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = magnetometerEventStream().listen(
+      (MagnetometerEvent event) {
+        final radyan = atan2(event.y, event.x);
+        var derece = radyan * (180 / pi);
+        if (derece < 0) derece += 360;
+        if (mounted) {
+          setState(() {
+            _pusulaAcisi = derece;
+            _sensorVar = true;
+          });
+        }
+      },
+      onError: (_) {
+        if (mounted) setState(() => _sensorVar = false);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final kibleFark = (151 - _pusulaAcisi) * (pi / 180);
+    final hizali = ((_pusulaAcisi - 151).abs() < 10) || ((_pusulaAcisi - 151).abs() > 350);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Kıble Yönü')),
+      appBar: AppBar(title: const Text('Kıble Pusulası')),
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Text(
-              'Türkiye İçin Kıble Açısı: 151° (Güneydoğu)',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFFD9A74A)),
-            ),
-            const SizedBox(height: 24),
-            Container(
-              width: 220,
-              height: 220,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFF4ADE80), width: 6),
-              ),
-              child: const Column(
+        child: !_sensorVar
+            ? const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Cihazınızda manyetik pusula sensörü bulunamadı. Kıble açısı Türkiye için 151° Güneydoğu yönüdür.',
+                  textAlign: TextAlign.center,
+                ),
+              )
+            : Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.explore, size: 72, color: Color(0xFF4ADE80)),
-                  SizedBox(height: 8),
-                  Text('KABE YÖNÜ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                  Text('151° GD', style: TextStyle(color: Colors.grey)),
+                  Text(
+                    hizali ? 'KIBLE YÖNÜ DOĞRU' : 'Telefonu Kabe Simgesine Çevirin',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: hizali ? const Color(0xFF4ADE80) : const Color(0xFFD9A74A),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Mevcut Açı: ${_pusulaAcisi.toStringAsFixed(0)}°  |  Hedef Kıble: 151°',
+                    style: const TextStyle(color: Colors.grey),
+                  ),
+                  const SizedBox(height: 30),
+                  Transform.rotate(
+                    angle: kibleFark,
+                    child: Container(
+                      width: 240,
+                      height: 240,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: hizali ? const Color(0xFF4ADE80) : const Color(0xFFD9A74A),
+                          width: 6,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.navigation,
+                            size: 74,
+                            color: hizali ? const Color(0xFF4ADE80) : const Color(0xFFD9A74A),
+                          ),
+                          const SizedBox(height: 10),
+                          const Text('KABE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Kalibrasyon için telefonu havada 8 çizerek hareket ettirin.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
                 ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
