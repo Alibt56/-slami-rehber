@@ -1,4 +1,4 @@
-name: Android APK Olustur
+name: Play Store AAB ve APK Olustur
 on:
   push:
     branches: [ main ]
@@ -12,9 +12,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Android Yapilandir
+      - name: Android ve Play Store Yapilandirmasi
         run: |
-          flutter create --platforms=android .
+          flutter create --org com.alibt --project-name huzur_vakti --platforms=android .
           
           cat << 'EOF' > android/app/src/main/AndroidManifest.xml
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -53,11 +53,50 @@ jobs:
                     sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts || true
           echo -e '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}' >> android/app/build.gradle.kts || true
 
-      - name: APK Derle
-        run: flutter build apk --release --no-shrink
-      - name: APK Dosyasini Yukle
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          python3 -c '
+          import os, zlib, struct
+          def make_png(w, h):
+              raw = bytearray()
+              cx, cy = w / 2.0, h / 2.0
+              r_out, r_in = w * 0.34, w * 0.27
+              for y in range(h):
+                  raw.append(0)
+                  for x in range(w):
+                      d1 = ((x - cx)**2 + (y - cy)**2)**0.5
+                      d2 = ((x - (cx + w*0.13))**2 + (y - (cy - h*0.04))**2)**0.5
+                      if d1 <= r_out and d2 > r_in:
+                          raw.extend([217, 167, 74, 255])
+                      else:
+                          raw.extend([14, 96, 69, 255])
+              def chunk(t, d):
+                  return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+              return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b"")
+
+          for folder, sz in [("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)]:
+              d = f"android/app/src/main/res/{folder}"
+              os.makedirs(d, exist_ok=True)
+              open(f"{d}/ic_launcher.png", "wb").write(make_png(sz, sz))
+          '
+
+          keytool -genkey -v -keystore android/app/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload -storepass huzur1234 -keypass huzur1234 -dname "CN=Huzur Vakti, OU=Mobile, O=Alibt, L=Istanbul, S=Istanbul, C=TR"
+          cat << 'EOF' > android/key.properties
+          storePassword=huzur1234
+          keyPassword=huzur1234
+          keyAlias=upload
+          storeFile=upload-keystore.jks
+          EOF
+
+      - name: APK ve Play Store AAB Derle
+        run: |
+          flutter build apk --release --no-shrink
+          flutter build appbundle --release --no-shrink
+      - name: Play Store Paketlerini Yukle
         uses: actions/upload-artifact@v4
         with:
-          name: islami-rehber-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-          
+          name: huzur-vakti-play-store-paketi
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/bundle/release/app-release.aab
+            android/app/upload-keystore.jks
+            
